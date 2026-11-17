@@ -44,9 +44,11 @@ For each handled thread, draft a concise reply:
 
 **Never execute `git push`, post PR replies, or resolve threads without explicit user confirmation.**
 
+**Execution mode (dev-flow):** Local fixes follow the active mode -- `supervise` requires explicit user confirmation before any edit; `unsupervise` allows autonomous local analysis, edits, and build/test verification. External or irreversible mutations (`git push`, posting replies, resolving threads, force-push) ALWAYS require explicit user confirmation, in any mode.
+
 Present a single consolidated approval summary containing:
 1. **Local Diff & Commit Summary**: Files modified and commits created.
 2. **Verification Results**: Exact build/test commands run and observed pass/fail counts.
 3. **Reply & Resolution Plan**: Table mapping each `thread_id` -> classification -> exact reply text -> resolve (`yes`/`no`).
 
-Only after the user confirms, push the branch (`git push`) and publish the replies using the safe transport commands in [platform-detection.md](../dev-flow/references/platform-detection.md) (Section 3, Safe Reply and Mutation Transport — never interpolate reply text into a shell command string).
+Only after the user confirms, push the branch (`git push`) and publish the replies using the safe transport commands in [platform-detection.md](../dev-flow/references/platform-detection.md) (Section 3, Safe Reply and Mutation Transport). Never interpolate reply text into a shell command string: write the reply to a file and pass it, or invoke `ado.py` via `subprocess.run([...], shell=False)`. This prevents quote-escaping bugs and command injection via backticks or `$()`.
