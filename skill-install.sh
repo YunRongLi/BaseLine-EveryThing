@@ -7,21 +7,35 @@ function show_help() {
     echo "Usage: $0 [options] <skill_name>"
     echo ""
     echo "Options:"
-    echo "  -w, --workspace    Install to Workspace (~/.agents/skills/{skill_name}/)"
-    echo "  -g, --global       Install to Global (~/.gemini/config/skills/{skill_name}/)"
-    echo "  -s, --shared       Install to Shared (~/.gemini/skills/{skill_name}/)"
-    echo "  -h, --help         Show this help message"
+    echo "  -w, --workspace [path]  Install to Workspace (<path>/.agents/skills/{skill_name}/, default: ~)"
+    echo "  -g, --global            Install to Global (~/.gemini/config/skills/{skill_name}/)"
+    echo "  -s, --shared            Install to Shared (~/.gemini/skills/{skill_name}/)"
+    echo "  -h, --help              Show this help message"
     echo ""
     echo "If no location option is provided, an interactive prompt will be displayed."
 }
 
 LOCATION=""
+WORKSPACE_PATH=""
 SKILL_INPUT=""
 
 # Parse arguments
 while [[ "$#" -gt 0 ]]; do
     case $1 in
-        -w|--workspace) LOCATION="workspace"; shift ;;
+        -w|--workspace)
+            LOCATION="workspace"
+            if [[ "$#" -ge 2 && "$2" != -* ]] && [[ -n "$SKILL_INPUT" || -d "$2" || "$2" == */* || "$#" -ge 3 ]]; then
+                WORKSPACE_PATH="$2"
+                shift 2
+            else
+                shift
+            fi
+            ;;
+        -w=*|--workspace=*)
+            LOCATION="workspace"
+            WORKSPACE_PATH="${1#*=}"
+            shift
+            ;;
         -g|--global) LOCATION="global"; shift ;;
         -s|--shared) LOCATION="shared"; shift ;;
         -h|--help) show_help; exit 0 ;;
@@ -78,7 +92,11 @@ fi
 
 case $LOCATION in
     workspace)
-        DEST_DIR=~/.agents/skills/$SKILL_NAME
+        if [[ -n "$WORKSPACE_PATH" ]]; then
+            DEST_DIR="${WORKSPACE_PATH%/}/.agents/skills/$SKILL_NAME"
+        else
+            DEST_DIR=~/.agents/skills/$SKILL_NAME
+        fi
         ;;
     global)
         DEST_DIR=~/.gemini/config/skills/$SKILL_NAME
