@@ -33,6 +33,8 @@ Evaluate the diff against these dimensions:
 4. **Tests & Verification**: Do tests assert observable behavior rather than implementation details? Are failure paths covered?
 5. **Local Verification (when checked out)**: If the PR branch is available locally, run relevant build/test commands to confirm whether the code actually builds and passes.
 
+**Empirical Verification for Hardware/Firmware Claims:** When a review finding hinges on hardware, firmware, wire/byte-protocol, register/device-ID, or endianness behavior, do not raise or endorse it on the authority of a code comment, a PR description, or a bot/sanity verdict alone. Those describe *intent*; confirm the actual *behavior* against the running system or device first. A confident static-analysis conclusion that has not been checked against ground truth is a likely candidate for a wrong finding.
+
 Do not nitpick formatting already enforced by linters, and do not invent issues without citing exact `file:line` evidence from the diff.
 
 ## 4. Draft Review Output

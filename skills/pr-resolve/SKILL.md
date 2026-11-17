@@ -26,6 +26,8 @@ Read the referenced file and surrounding context for each open thread, then clas
 
 Present a brief triage table to the user if there are ambiguous or controversial comments before making large design changes.
 
+**Empirical Verification for External-Behavior Findings:** When someone asserts hardware-related information, do not accept it on the authority of a code comment, a PR description, or a bot/sanity verdict alone. Those describe *intent*; confirm the actual *behavior* against the running system or device first, before classifying, acting, or resolving. A confident static-analysis conclusion that has not been checked against ground truth is a likely candidate for a wrong fix.
+
 ## 3. Implement Fixes and Verify Locally
 
 For every `Valid Fix`:
