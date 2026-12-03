@@ -29,8 +29,13 @@ from lib.formatter import (
     WIAgentMarkdownReporter,
     WITerminalFormatter,
 )
-from lib.pull_requests import PR_STATE_VALUES, PullRequestService, parse_iso_datetime
-from lib.work_items import WorkItemService
+from lib.pull_requests import (
+    PR_STATE_VALUES,
+    THREAD_FILTER_STATUS_VALUES,
+    PullRequestService,
+    parse_iso_datetime,
+)
+from lib.work_items import WI_STATE_VALUES, WorkItemService
 
 
 def get_client(
@@ -359,16 +364,21 @@ def cmd_pr(args: argparse.Namespace, config: ToolConfig) -> int:
         pr.commits = []
         pr.changed_files = []
 
+    thread_status_filter = getattr(args, "thread_status", None)
+    fetch_active_only = not args.all and thread_status_filter is None
     try:
         threads = pr_service.get_threads(
             pr_id=pr.id,
             repository_id=pr.repository_id,
             project=pr.project_name,
-            active_only=not args.all,
+            active_only=fetch_active_only,
         )
     except Exception as e:
         print(f"Warning: Error fetching review threads: {str(e)}", file=sys.stderr)
         threads = []
+
+    if thread_status_filter and thread_status_filter != "all":
+        threads = [t for t in threads if t.normalized_status == thread_status_filter]
 
     if getattr(args, "thread", None) and not getattr(args, "reply", None):
         target_tid = int(args.thread)
@@ -469,10 +479,18 @@ def cmd_wi(args: argparse.Namespace, config: ToolConfig) -> int:
     wit_service = WorkItemService(client)
 
     if args.mine:
+        limit = getattr(args, "limit", 25)
+        if limit is None:
+            limit = 25
+        if limit <= 0:
+            print("Error: --limit must be a positive integer.", file=sys.stderr)
+            return 1
         try:
             items = wit_service.list_my_work_items(
                 project=args.project or config.project,
                 item_type=args.type,
+                state=getattr(args, "state", "active") or "active",
+                top=limit,
             )
         except Exception as e:
             print(f"Error querying assigned work items: {str(e)}", file=sys.stderr)
@@ -666,6 +684,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_pr.add_argument("--org", help="Override Azure DevOps organization URL")
     p_pr.add_argument("--all", action="store_true", help="Include resolved and closed comment threads")
     p_pr.add_argument(
+        "--thread-status",
+        choices=list(THREAD_FILTER_STATUS_VALUES),
+        help="Filter review threads by normalized status (all, active, pending, resolved, wontfix, closed)",
+    )
+    p_pr.add_argument(
         "--comments",
         "--threads",
         dest="comments_only",
@@ -708,8 +731,19 @@ def build_parser() -> argparse.ArgumentParser:
     p_wi = subparsers.add_parser("wi", help="Inspect work items and download attachments")
     p_wi.add_argument("work_item_id", nargs="?", help="Work Item ID")
     p_wi.add_argument("--profile", help="Active configuration profile to use")
-    p_wi.add_argument("--mine", action="store_true", help="List active work items assigned to current user")
-    p_wi.add_argument("--type", "-t", help="Filter work items by type (e.g. Bug, Task, 'User Story')")
+    p_wi.add_argument("--mine", action="store_true", help="List work items assigned to current user")
+    p_wi.add_argument(
+        "--type",
+        "-t",
+        help="Filter work items by type or alias (e.g. Bug, Issue, Task, Feature, PBI, 'User Story')",
+    )
+    p_wi.add_argument(
+        "--state",
+        choices=list(WI_STATE_VALUES),
+        default="active",
+        help="Filter work items by state (default: active)",
+    )
+    p_wi.add_argument("--limit", type=int, default=25, help="Maximum number of work items to return (default: 25)")
     p_wi.add_argument("--download", action="store_true", help="Download all attachments attached to work item")
     p_wi.add_argument("--for-agent", action="store_true", help="Output agent-ready prompt directly to stdout")
     p_wi.add_argument("--json", action="store_true", help="Output raw JSON data")

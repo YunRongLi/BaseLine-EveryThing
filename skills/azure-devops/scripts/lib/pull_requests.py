@@ -6,6 +6,7 @@ posting review replies, and formatting PR context for AI agents.
 
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+import re
 from typing import Any, Dict, List, Optional, Union
 
 try:
@@ -75,6 +76,22 @@ THREAD_STATUS_MAP: Dict[str, int] = {
     "pending": 6,
 }
 
+THREAD_FILTER_STATUS_VALUES = ("all", "active", "pending", "resolved", "wontfix", "closed")
+
+
+def normalize_thread_status(raw: Optional[str]) -> str:
+    """Normalizes Azure DevOps thread status to a standard filter token."""
+    s = re.sub(r"[^a-z]", "", (raw or "active").lower())
+    if s in ("fixed", "resolved"):
+        return "resolved"
+    if s in ("wontfix", "bydesign"):
+        return "wontfix"
+    if s == "closed":
+        return "closed"
+    if s == "pending":
+        return "pending"
+    return "active"
+
 
 @dataclass
 class PRComment:
@@ -113,6 +130,10 @@ class PRThread:
     @property
     def is_active(self) -> bool:
         return self.status.lower() in ("active", "pending", "unknown")
+
+    @property
+    def normalized_status(self) -> str:
+        return normalize_thread_status(self.status)
 
     @property
     def human_comments(self) -> List[PRComment]:

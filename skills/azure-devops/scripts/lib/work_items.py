@@ -5,12 +5,74 @@ Handles fetching work item details, downloading attached logs, and submitting tr
 
 from dataclasses import dataclass, field
 from pathlib import Path
+import re
 from typing import Any, Dict, List, Optional
 
 try:
     from .client import AzureDevOpsClient
 except ImportError:
     from client import AzureDevOpsClient
+
+
+WI_STATE_VALUES = (
+    "active",
+    "todo",
+    "not_started",
+    "in_progress",
+    "committed",
+    "resolved",
+    "removed",
+    "all",
+)
+
+
+def _normalize_token(value: Optional[str]) -> str:
+    return re.sub(r"[^a-z]", "", (value or "").lower())
+
+
+def build_wi_state_filter(state: Optional[str] = "active") -> str:
+    """
+    Maps a normalized work item state filter to a WIQL predicate.
+    """
+    norm = _normalize_token(state or "active")
+    if norm == "all":
+        return ""
+    if norm == "todo":
+        return "[System.State] IN ('To Do', 'Todo', 'New', 'Not Started', 'Proposed')"
+    if norm == "notstarted":
+        return "[System.State] IN ('Not Started', 'To Do', 'New')"
+    if norm in ("inprogress", "doing"):
+        return "[System.State] IN ('In Progress', 'Doing')"
+    if norm in ("committed", "commited", "approved"):
+        return "[System.State] IN ('Committed', 'Approved')"
+    if norm == "resolved":
+        return "[System.State] IN ('Resolved', 'Done', 'Closed')"
+    if norm == "removed":
+        return "[System.State] = 'Removed'"
+    return "[System.State] NOT IN ('Closed', 'Resolved', 'Cut', 'Completed', 'Done', 'Removed')"
+
+
+def build_wi_type_filter(item_type: Optional[str]) -> str:
+    """
+    Maps a work item type name or alias (e.g. bug, issue, pbi) to a WIQL predicate.
+    """
+    if not item_type:
+        return ""
+    norm = _normalize_token(item_type)
+    if norm == "all":
+        return ""
+    if norm == "task":
+        return "[System.WorkItemType] = 'Task'"
+    if norm in ("bug", "issue"):
+        return "([System.WorkItemType] = 'Bug' OR [System.WorkItemType] = 'Issue')"
+    if norm == "feature":
+        return "[System.WorkItemType] = 'Feature'"
+    if norm in ("pbi", "productbacklogitem", "userstory"):
+        return "([System.WorkItemType] = 'Product Backlog Item' OR [System.WorkItemType] = 'User Story')"
+    cleaned_type = item_type.strip()
+    if not re.match(r"^[a-zA-Z0-9 _\-]{1,64}$", cleaned_type):
+        raise ValueError(f"Invalid work item type: '{item_type}'")
+    return f"[System.WorkItemType] = '{cleaned_type}'"
 
 
 @dataclass
@@ -216,18 +278,21 @@ class WorkItemService:
         self,
         project: Optional[str] = None,
         item_type: Optional[str] = None,
+        state: str = "active",
         top: int = 25,
     ) -> List[WorkItem]:
         """
-        Queries active work items assigned to the authenticated user using WIQL.
+        Queries work items assigned to the authenticated user using WIQL with state and type filters.
         """
-        conditions = [
-            "[System.AssignedTo] = @Me",
-            "[System.State] NOT IN ('Closed', 'Resolved', 'Cut', 'Completed', 'Done')",
-        ]
-        if item_type:
-            sanitized_type = item_type.replace("'", "''")
-            conditions.append(f"[System.WorkItemType] = '{sanitized_type}'")
+        conditions = ["[System.AssignedTo] = @Me"]
+
+        state_filter = build_wi_state_filter(state)
+        if state_filter:
+            conditions.append(state_filter)
+
+        type_filter = build_wi_type_filter(item_type)
+        if type_filter:
+            conditions.append(type_filter)
 
         where_clause = " AND ".join(conditions)
         wiql = (
@@ -246,16 +311,70 @@ class WorkItemService:
         finally:
             self.client.project = original_project
 
+        if top <= 0:
+            raise ValueError("--limit must be a positive integer.")
+
         work_item_refs = result.get("workItems", [])[:top]
-        items: List[WorkItem] = []
+        ids_to_fetch: List[int] = []
         for ref in work_item_refs:
-            wid = ref.get("id")
-            if wid:
-                try:
-                    items.append(self.get_work_item(wid))
-                except Exception:
-                    pass
-        return items
+            raw_id = ref.get("id")
+            if raw_id is not None:
+                wid = int(raw_id)
+                if wid > 0:
+                    ids_to_fetch.append(wid)
+        if not ids_to_fetch:
+            return []
+
+        items_by_id: Dict[int, WorkItem] = {}
+        chunk_size = 50
+        for i in range(0, len(ids_to_fetch), chunk_size):
+            chunk = ids_to_fetch[i : i + chunk_size]
+            ids_str = ",".join(str(wid) for wid in chunk)
+            details = self.client.get(
+                "wit/workitems",
+                params={"ids": ids_str, "$expand": "all"},
+                scoped_to_project=False,
+            )
+            for data in details.get("value", []) if isinstance(details, dict) else []:
+                wid = int(data.get("id", 0))
+                if not wid:
+                    continue
+                fields = data.get("fields", {})
+                assigned_raw = fields.get("System.AssignedTo", {})
+                assigned_to = (
+                    assigned_raw.get("displayName", "")
+                    if isinstance(assigned_raw, dict)
+                    else str(assigned_raw or "")
+                )
+                tags_raw = fields.get("System.Tags", "")
+                tags = [t.strip() for t in tags_raw.split(";") if t.strip()]
+                attachments: List[WorkItemAttachment] = []
+                for rel in data.get("relations", []) or []:
+                    if rel.get("rel") == "AttachedFile":
+                        attrs = rel.get("attributes", {})
+                        attachments.append(
+                            WorkItemAttachment(
+                                url=rel.get("url", ""),
+                                name=attrs.get("name", "attachment"),
+                                attributes=attrs,
+                            )
+                        )
+                items_by_id[wid] = WorkItem(
+                    id=wid,
+                    title=fields.get("System.Title", f"Work Item #{wid}"),
+                    state=fields.get("System.State", "Unknown"),
+                    work_item_type=fields.get("System.WorkItemType", "Unknown"),
+                    project=fields.get("System.TeamProject", ""),
+                    description=fields.get("System.Description", ""),
+                    repro_steps=fields.get("Microsoft.VSTS.TCM.ReproSteps", ""),
+                    assigned_to=assigned_to,
+                    tags=tags,
+                    attachments=attachments,
+                    raw_fields=fields,
+                    web_url=data.get("_links", {}).get("html", {}).get("href", ""),
+                )
+
+        return [items_by_id[wid] for wid in ids_to_fetch if wid in items_by_id]
 
     def download_attachments(
         self,

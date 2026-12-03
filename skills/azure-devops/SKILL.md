@@ -116,6 +116,9 @@ python scripts/ado.py pr <pr_id> --human
 # Filter review threads to only automated bot/scanner findings
 python scripts/ado.py pr <pr_id> --bots
 
+# Filter review threads by normalized status (all, active, pending, resolved, wontfix, closed)
+python scripts/ado.py pr <pr_id> --thread-status resolved
+
 # Combine filters (e.g. compact summary of human reviews only)
 python scripts/ado.py pr <pr_id> --human --compact
 
@@ -155,7 +158,10 @@ Use this workflow to inspect defects and download attached crash dumps or logs.
 # List active work items assigned to the current user
 python scripts/ado.py wi --mine
 
-# List active bugs assigned to current user
+# Filter work items by state (active, todo, not_started, in_progress, committed, resolved, removed, all)
+python scripts/ado.py wi --mine --state in_progress --limit 50
+
+# List active bugs assigned to current user (supports aliases: bug/issue, task, feature, pbi)
 python scripts/ado.py wi --mine --type Bug
 
 # List active bugs assigned to current user under a specific project
