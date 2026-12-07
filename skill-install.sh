@@ -7,21 +7,50 @@ function show_help() {
     echo "Usage: $0 [options] <skill_name>"
     echo ""
     echo "Options:"
-    echo "  -w, --workspace    Install to Workspace (~/.agents/skills/{skill_name}/)"
-    echo "  -g, --global       Install to Global (~/.gemini/config/skills/{skill_name}/)"
-    echo "  -s, --shared       Install to Shared (~/.gemini/skills/{skill_name}/)"
-    echo "  -h, --help         Show this help message"
+    echo "  -w, --workspace [path]  Install to Workspace (<path>/.agents/skills/{skill_name}/, default: .)"
+    echo "  --path <path>           Specify workspace path (used with -w, --workspace)"
+    echo "  -g, --global            Install to Global (~/.gemini/config/skills/{skill_name}/)"
+    echo "  -s, --shared            Install to Shared (~/.gemini/skills/{skill_name}/)"
+    echo "  -h, --help              Show this help message"
     echo ""
     echo "If no location option is provided, an interactive prompt will be displayed."
 }
 
 LOCATION=""
+WORKSPACE_PATH=""
 SKILL_INPUT=""
 
 # Parse arguments
 while [[ "$#" -gt 0 ]]; do
     case $1 in
-        -w|--workspace) LOCATION="workspace"; shift ;;
+        --workspace=*)
+            LOCATION="workspace"
+            WORKSPACE_PATH="${1#*=}"
+            shift
+            ;;
+        -w|--workspace)
+            LOCATION="workspace"
+            if [[ "$#" -ge 2 && "$2" != -* ]]; then
+                if [[ -n "$SKILL_INPUT" ]] || [[ "$#" -ge 3 && "$3" != -* ]] || [[ -d "$2" || "$2" == */* || "$2" == ~* || "$2" == .* ]]; then
+                    WORKSPACE_PATH="$2"
+                    shift
+                fi
+            fi
+            shift
+            ;;
+        --path=*)
+            WORKSPACE_PATH="${1#*=}"
+            shift
+            ;;
+        --path)
+            if [[ "$#" -lt 2 || "$2" == -* ]]; then
+                echo "Error: --path requires a directory argument."
+                show_help
+                exit 1
+            fi
+            WORKSPACE_PATH="$2"
+            shift 2
+            ;;
         -g|--global) LOCATION="global"; shift ;;
         -s|--shared) LOCATION="shared"; shift ;;
         -h|--help) show_help; exit 0 ;;
@@ -62,10 +91,14 @@ if [[ ! -f "$SKILL_DIR/SKILL.md" ]]; then
     exit 1
 fi
 
+if [[ -z "$LOCATION" && -n "$WORKSPACE_PATH" ]]; then
+    LOCATION="workspace"
+fi
+
 if [[ -z "$LOCATION" ]]; then
     echo "Please choose the installation destination for the skill '$SKILL_NAME':"
-    echo "  1) Workspace (~/.agents/skills/$SKILL_NAME/)"
-    echo "  2) Global    (~/.gemini/antigravity-cli/skills/$SKILL_NAME/)"
+    echo "  1) Workspace (.agents/skills/$SKILL_NAME/)"
+    echo "  2) Global    (~/.gemini/config/skills/$SKILL_NAME/)"
     echo "  3) Shared    (~/.gemini/skills/$SKILL_NAME/)"
     read -p "Enter choice [1-3]: " choice
     case $choice in
@@ -78,7 +111,12 @@ fi
 
 case $LOCATION in
     workspace)
-        DEST_DIR=~/.agents/skills/$SKILL_NAME
+        if [[ -n "$WORKSPACE_PATH" ]]; then
+            WORKSPACE_PATH="${WORKSPACE_PATH/#\~/$HOME}"
+            DEST_DIR="${WORKSPACE_PATH%/}/.agents/skills/$SKILL_NAME"
+        else
+            DEST_DIR=".agents/skills/$SKILL_NAME"
+        fi
         ;;
     global)
         DEST_DIR=~/.gemini/config/skills/$SKILL_NAME
