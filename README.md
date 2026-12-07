@@ -63,17 +63,5 @@ A centralized repository for managing skills across multiple AI coding assistant
 ./install.sh claude global
 ```
 
-## Workflows
-
-### Git Workflow
-This repository follows the git commit format defined in
-`skills/git-workflow/SKILL.md`:
-- Title length: <= 72 characters
-- Body line wrap: 72 characters per line
-- Types:
-  - `feat`: New features
-  - `fix`: Bug fixes
-  - `update`: Refactor or existing code updates
-
 ## License
 MIT
